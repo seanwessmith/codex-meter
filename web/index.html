@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Codex Meter</title>
+    <link rel="icon" href="icon.svg" />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <img src="icon.svg" alt="" width="30" />Codex Meter<span
+          id="sync"
+          role="status"
+          >Indexing sessions…</span
+        >
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="top">
+        <h1>Session usage</h1>
+        <select id="scope" aria-label="Session">
+          <option>Loading…</option></select
+        ><button id="compare">Compare sessions</button>
+      </div>
+      <div id="notice"></div>
+      <section id="comparison" hidden>
+        <div class="row">
+          <h2>Compare with</h2>
+          <select id="other" aria-label="Comparison session"></select>
+        </div>
+        <div class="scroll" id="diff"></div>
+      </section>
+      <div id="metrics" class="panel"></div>
+      <div class="grid">
+        <section>
+          <div class="row">
+            <h2>Token throughput</h2>
+            <div class="tabs" id="ranges">
+              <button data-range="5">5m</button
+              ><button data-range="15" aria-pressed="true">15m</button
+              ><button data-range="60">1h</button>
+            </div>
+          </div>
+          <div class="legend">
+            <i></i>Uncached input<i></i>Cached input<i></i>Output
+          </div>
+          <div id="chart"></div>
+          <div id="tip" hidden></div>
+        </section>
+        <section>
+          <h2>Account allowance</h2>
+          <div id="limits"></div>
+        </section>
+      </div>
+      <section>
+        <div class="row">
+          <h2>Agents <small id="count"></small></h2>
+          <button id="export">Export CSV</button>
+        </div>
+        <div class="scroll" id="agents"></div>
+      </section>
+      <section>
+        <h2>Usage by model</h2>
+        <div class="scroll" id="models"></div>
+      </section>
+      <footer>
+        Totals cover each selected thread and its workers. Cached tokens are
+        included in input. Activity is inferred from session events.
+      </footer>
+    </main>
+  </body>
+</html>
