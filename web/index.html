@@ -6,6 +6,7 @@
     <title>Codex Meter</title>
     <link rel="icon" href="icon.svg" />
     <link rel="stylesheet" href="style.css" />
+    <script defer src="labels.js"></script>
     <script defer src="app.js"></script>
   </head>
   <body>
@@ -22,8 +23,10 @@
       <div class="top">
         <h1>Session usage</h1>
         <select id="scope" aria-label="Session">
-          <option>Loading…</option></select
-        ><button id="compare">Compare sessions</button>
+          <option>Loading…</option>
+        </select>
+        <button id="rename" disabled>Edit label</button>
+        <button id="compare" disabled>Compare sessions</button>
       </div>
       <div id="notice"></div>
       <section id="comparison" hidden>
@@ -67,8 +70,9 @@
         <div class="scroll" id="models"></div>
       </section>
       <footer>
-        Totals cover each selected thread and its workers. Cached tokens are
-        included in input. Activity is inferred from session events.
+        Totals cover each selected thread and its workers. Processed tokens
+        include uncached input, cached input and output. Activity is inferred
+        from session events.
       </footer>
     </main>
   </body>

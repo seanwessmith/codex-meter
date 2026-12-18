@@ -28,6 +28,7 @@ type agent struct {
 	Models map[string]Counts
 }
 type group struct {
+	Label          string
 	Peak           int
 	ID, Project    string
 	Start, Updated time.Time
@@ -170,7 +171,11 @@ func main() {
 		var r reader
 		for {
 			sessions, n := r.scan(*dir)
-			b, err := json.Marshal(summarize(sessions, time.Now(), n))
+			view := summarize(sessions, time.Now(), n)
+			if filepath.Base(filepath.Clean(*dir)) == "sessions" {
+				applyTitles(filepath.Join(filepath.Dir(filepath.Clean(*dir)), "session_index.jsonl"), view.Groups)
+			}
+			b, err := json.Marshal(view)
 			if err != nil {
 				log.Print(err)
 			} else {

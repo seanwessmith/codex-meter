@@ -28,7 +28,7 @@ function add(a, b) {
 const total = (a) => a.Input + a.Output;
 const sum = (list) => list.reduce(add, zero());
 const key = (g) =>
-  (g.Project || "Session") + " · " + stamp(g.Start) + " · " + g.ID.slice(-6);
+  sessionLabel(g) + " · " + stamp(g.Start) + " · " + g.ID.slice(-6);
 const table = (headers, rows) =>
   "<table><thead><tr>" +
   headers.map((h) => "<th>" + h + "</th>").join("") +
@@ -81,6 +81,7 @@ function render() {
       ? data.Errors +
         " read or parsing errors in the latest scan. Totals may be incomplete."
       : "";
+  $("rename").disabled = selected === "all";
   $("export").disabled = !agents.length;
   $("compare").disabled = groups.length < 2;
   if (groups.length < 2) $("comparison").hidden = true;
@@ -96,9 +97,8 @@ function render() {
     const other = groups.find((g) => g.ID === id),
       b = sum(other.Agents);
     const vals = (x, g) => [
-      x.Input,
-      x.Cached,
       x.Input - x.Cached,
+      x.Cached,
       x.Output,
       total(x),
       g.Peak,
@@ -107,19 +107,18 @@ function render() {
     $("diff").innerHTML = table(
       [
         "Session",
-        "Input",
-        "Cached",
-        "Uncached",
-        "Output",
+        "Uncached input",
+        "Cached input",
+        "Output tokens",
         "Total",
         "Peak agents",
       ],
       [
         [
-          "Selected · " + esc(selected.slice(-6)),
+          "Selected · " + esc(sessionLabel(chosen[0])),
           ...vals(c, chosen[0]).map(fmt),
         ],
-        ["Baseline · " + esc(id.slice(-6)), ...vals(b, other).map(fmt)],
+        ["Baseline · " + esc(sessionLabel(other)), ...vals(b, other).map(fmt)],
         ["Difference", ...diff.map((n) => (n > 0 ? "+" : "") + fmt(n))],
       ],
     );
@@ -132,15 +131,20 @@ function render() {
   const end = Math.floor(now / 10) + 1;
   const last = sum(agents.map((a) => a.Minute));
   const metrics = [
-    ["Total tokens", fmt(total(c)), fmt(c.Output) + " output"],
     [
       "Uncached input",
       fmt(c.Input - c.Cached),
+      fmt(total(c)) + " total processed",
+    ],
+    [
+      "Cached input",
+      fmt(c.Cached),
       c.Input
         ? ((100 * c.Cached) / c.Input).toFixed(1) + "% of input cached"
         : "No input recorded",
     ],
-    ["Tokens / min", fmt(total(last)), fmt(last.Output) + " output / min"],
+    ["Output tokens", fmt(c.Output), fmt(last.Output) + " output / min"],
+    ["Tokens / min", fmt(total(last)), "Last 60 seconds"],
     [
       "Active agents",
       active,
@@ -207,8 +211,9 @@ function render() {
   for (const a of agents)
     for (const [m, v] of Object.entries(a.Models))
       models.set(m, add(models.get(m) || zero(), v));
-  const cells = (a) => [a.Input, a.Cached, a.Output, total(a)].map(fmt);
-  const columns = ["Input tokens", "Cached input", "Output tokens", "Total"];
+  const cells = (a) =>
+    [a.Input - a.Cached, a.Cached, a.Output, total(a)].map(fmt);
+  const columns = ["Uncached input", "Cached input", "Output tokens", "Total"];
   $("count").textContent = agents.length;
   $("agents").innerHTML = table(
     ["Agent", "Latest model", ...columns, "Status"],
@@ -216,7 +221,7 @@ function render() {
       esc(a.Name) +
         (selected === "all"
           ? "<small>" +
-            esc(a.group.Project) +
+            esc(sessionLabel(a.group)) +
             " · " +
             esc(a.group.ID.slice(-6)) +
             "</small>"
@@ -354,6 +359,10 @@ $("scope").onchange = (e) => {
   if (e.target.value === "all") $("comparison").hidden = true;
   select(e.target.value);
 };
+$("rename").onclick = () => {
+  const group = data?.Groups?.find((g) => g.ID === selected);
+  if (group && editSessionLabel(group)) render();
+};
 $("other").onchange = render;
 $("compare").onclick = () => {
   $("comparison").hidden = !$("comparison").hidden;
@@ -370,6 +379,7 @@ $("export").onclick = () => {
       "cached_input",
       "output",
       "status",
+      "uncached_input",
     ],
   ];
   for (const a of agents)
@@ -385,6 +395,7 @@ $("export").onclick = () => {
         v.Cached,
         v.Output,
         a.Status,
+        v.Input - v.Cached,
       ]);
   const csv = rows
     .map((r) =>
