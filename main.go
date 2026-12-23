@@ -154,12 +154,12 @@ func main() {
 	}
 	dir := flag.String("dir", filepath.Join(base, "sessions"), "Codex sessions directory")
 	port := flag.Int("port", 7331, "local HTTP port")
+	idleInterval := flag.Duration("idle-interval", 10*time.Second, "scan interval when no agents are active")
 	flag.Parse()
-	info, err := os.Stat(*dir)
-	if err != nil {
-		log.Fatal(err)
+	if *idleInterval < 2*time.Second {
+		log.Fatal("idle interval must be at least 2s")
 	}
-	if !info.IsDir() {
+	if info, err := os.Stat(*dir); err == nil && !info.IsDir() {
 		log.Fatal("expected a sessions directory")
 	}
 	ln, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", *port))
@@ -167,6 +167,7 @@ func main() {
 		log.Fatal(err)
 	}
 	var data atomic.Value
+	var menuData atomic.Value
 	go func() {
 		var r reader
 		for {
@@ -181,7 +182,15 @@ func main() {
 			} else {
 				data.Store(b)
 			}
-			time.Sleep(2 * time.Second)
+			menu := menuSummary(view)
+			if b, err := json.Marshal(menu); err == nil {
+				menuData.Store(b)
+			}
+			interval := *idleInterval
+			if menu.Active > 0 {
+				interval = 2 * time.Second
+			}
+			time.Sleep(interval)
 		}
 	}()
 	web, _ := fs.Sub(assets, "web")
@@ -189,6 +198,15 @@ func main() {
 	mux.Handle("/", http.FileServer(http.FS(web)))
 	mux.HandleFunc("GET /api/snapshot", func(w http.ResponseWriter, r *http.Request) {
 		b := data.Load()
+		if b == nil {
+			http.Error(w, "Indexing", 503)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(b.([]byte))
+	})
+	mux.HandleFunc("GET /api/menu", func(w http.ResponseWriter, r *http.Request) {
+		b := menuData.Load()
 		if b == nil {
 			http.Error(w, "Indexing", 503)
 			return

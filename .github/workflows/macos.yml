@@ -1,0 +1,54 @@
+name: macOS meter verification
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go test -race ./... && go vet ./...
+      - run: |
+          bash -n macos/install.sh
+          bash -n macos/uninstall.sh
+          plutil -lint macos/Info.plist
+          xcrun swiftc -O -swift-version 5 -framework AppKit macos/MenuBar.swift -o "$RUNNER_TEMP/CodexMeterMenu"
+      - name: Verify live loopback monitoring
+        run: |
+          go build -o "$RUNNER_TEMP/codex-meter" .
+          mkdir -p "$RUNNER_TEMP/sessions"
+          "$RUNNER_TEMP/codex-meter" -dir "$RUNNER_TEMP/sessions" -port 17331 -idle-interval 2s &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          python3 - <<'PY'
+          import datetime, json, os, time, urllib.request
+          root = os.path.join(os.environ["RUNNER_TEMP"], "sessions")
+          def poll(expected):
+              for _ in range(30):
+                  try:
+                      with urllib.request.urlopen("http://127.0.0.1:17331/api/menu", timeout=2) as response:
+                          s = json.load(response)
+                      if s["Active"] == expected:
+                          return s
+                  except OSError:
+                      pass
+                  time.sleep(1)
+              raise AssertionError(f"expected active={expected}")
+          def event(kind, payload):
+              return {"timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(), "type": kind, "payload": payload}
+          poll(0)
+          with open(os.path.join(root, "test.jsonl"), "w") as f:
+              for kind, payload in [("session_meta", {"id": "test", "cwd": "/project", "source": "cli"}), ("event_msg", {"type": "task_started"}), ("event_msg", {"type": "token_count", "info": {"total_token_usage": {"input_tokens": 42, "output_tokens": 5}}, "rate_limits": {"limit_id": "codex", "primary": {"used_percent": 12, "window_minutes": 300}}})]:
+                  f.write(json.dumps(event(kind, payload)) + "\n")
+          s = poll(1)
+          assert s["Groups"] == 1 and s["Limits"]["Primary"]["Used"] == 12, s
+          with open(os.path.join(root, "test.jsonl"), "a") as f:
+              f.write(json.dumps(event("event_msg", {"type": "task_complete"})) + "\n")
+          poll(0)
+          PY
