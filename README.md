@@ -26,7 +26,7 @@ Use separate fresh threads for the same task with the same starting files, conte
 - Tokens per minute covers the latest 60 seconds. The chart groups counts by report time in 10, 20 or 60 second buckets. Reports arrive in bursts. These are observed tokens, not generation speed or charges.
 - Active and peak concurrency use task starts, completions and aborts, including the main agent. Open turns become idle after five minutes without a tracked update. Orchestrating means a working thread has known children, even if they have finished.
 - The latest reported Codex allowance windows apply to the account. They can include unrelated activity. The logs do not provide per-model allowance weights. Token differences alone cannot establish plan savings.
-- Scans run every two seconds after the initial read. The browser polls every two seconds. Only newline-terminated JSONL records up to 8 MiB are parsed. Legacy logs without session metadata, separate archives and symlinks are excluded. A missing token report means no measured usage for that call.
+- Scans run every two seconds while active and ten seconds while idle by default. The browser polls every two seconds. Only newline-terminated JSONL records up to 8 MiB are parsed. Legacy logs without session metadata, separate archives and symlinks are excluded. A missing token report means no measured usage for that call.
 
 ## Verify
 
@@ -39,3 +39,43 @@ node --check web/labels.js
 ```
 
 Node is optional for the JavaScript syntax check. For a live check, start a thread with workers, select its group and compare each row with the corresponding latest cumulative token report. Verify that repeated polls without new events leave totals unchanged.
+
+## macOS menu bar and automatic startup
+
+From the existing checkout, with Go (see go.mod) and Xcode Command Line Tools installed:
+
+```sh
+bash macos/install.sh
+```
+
+Run as your logged-in user, not with sudo. Close any manually started meter on
+port 7331 first. The installer builds the existing embedded dashboard and a
+small native AppKit companion, then loads two per-user launchd agents. They
+start at GUI login and restart after a failure. The app has no Dock icon;
+click **Codex N** in the menu bar for active agents, workers, sessions and the
+latest reported account allowance, then **Open dashboard** for details.
+
+No AI requests or external telemetry are made. The companion reads only a
+compact localhost summary every five seconds; the server scans incremental
+logs every two seconds while an agent is active and every ten seconds while
+idle (override with `-idle-interval`). Allowance values represent the last
+logged report, not a live account query; expired reports are marked stale.
+The existing five-minute inactivity heuristic still applies.
+
+The explicit session directory is captured when installing; pass an absolute
+path as the first argument to install.sh to override the default.
+The installer is rerunnable to upgrade the two components without changing
+the Codex session files. It verifies the local summary endpoint and that the
+menu job has a PID before reporting readiness.
+
+Check or restart the service:
+
+```sh
+launchctl print gui/$(id -u)/com.seanwessmith.codex-meter
+launchctl print gui/$(id -u)/com.seanwessmith.codex-meter.menu
+curl -fsS http://127.0.0.1:7331/api/menu
+launchctl kickstart -k gui/$(id -u)/com.seanwessmith.codex-meter
+```
+
+Logs: `~/Library/Logs/Codex Meter`. To remove both login agents and installed
+executables (without touching Codex sessions), run `bash macos/uninstall.sh`.
