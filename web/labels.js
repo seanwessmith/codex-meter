@@ -33,8 +33,7 @@ function automaticSessionLabel(g) {
       (name.split(" ").length < 3 && !/workers?$/i.test(name) ? " workers" : "")
     );
   }
-  const project = String(g.Project || "").replace(/[_-]+/g, " ");
-  return shortSessionLabel(project) || "Session";
+  return "Session · " + stamp(g.Start);
 }
 
 function sessionLabel(g) {

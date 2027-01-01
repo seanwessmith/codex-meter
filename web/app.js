@@ -26,6 +26,25 @@ function add(a, b) {
   return a;
 }
 const total = (a) => a.Input + a.Output;
+// Short-context rates per million tokens: uncached input, cached input, output.
+const rates = new Map([
+  ["gpt-6.3-astra", [8, 0.4, 40]],
+  ["gpt-6.2-sol", [2, 0.1, 10]],
+  ["gpt-6.1-terra", [1, 0.05, 5]],
+  ["gpt-6-luna", [0.1, 0.01, 0.5]],
+]);
+function weight(models) {
+  let cost = 0, missing = false;
+  for (const [name, v] of Object.entries(models || {})) {
+    const rate = rates.get(name);
+    if (!rate) {
+      missing = true;
+      continue;
+    }
+    cost += (v.Input - v.Cached) * rate[0] + v.Cached * rate[1] + v.Output * rate[2];
+  }
+  return { cost, missing };
+}
 const sum = (list) => list.reduce(add, zero());
 const key = (g) =>
   sessionLabel(g) + " · " + stamp(g.Start) + " · " + g.ID.slice(-6);
@@ -57,18 +76,43 @@ function options(el, list, value) {
   if (el.innerHTML !== markup) el.innerHTML = markup;
   el.value = value;
 }
+const updateScope = createSwitcher($("scope"), $("scopeTrigger"), true);
+const updateComparison = createSwitcher($("other"), $("compareTrigger"), false);
+let previousValues = new Map();
 function render() {
   if (!data) return;
   const groups = data.Groups || [];
   if (!groups.length) $("comparison").hidden = true;
   if (!groups.some((g) => g.ID === selected) && selected !== "all")
     selected = groups[0]?.ID || "all";
+  // Compare displayed values by identity, even when rows change rank.
+  const values = new Map();
+  const renderedAt = performance.now();
+  function reading(key, value) {
+    const id = JSON.stringify([selected, key]);
+    const text = String(value);
+    const number = Number(text.replaceAll(",", "").replace(/%$/, ""));
+    const previous = previousValues.get(id);
+    const gain = number - previous?.number;
+    const entry = gain === 0 ? previous : { number, gain, until: renderedAt + 1000 };
+    values.set(id, entry);
+    if (!(entry.gain > 0) || entry.until <= renderedAt) return esc(text);
+
+    const percent = text.endsWith("%");
+    const amount = fmt(entry.gain) + (percent ? " pp" : "");
+    const label = "Up " + fmt(entry.gain) + (percent ? " percentage points" : "") +
+      " since the previous reading";
+    return '<span class="reading">' + esc(text) + '<span class="gain" data-until="' + entry.until +
+      '" title="' + label + '">↑ ' + amount + "</span></span>";
+  }
   const items = groups.map((g) => [g.ID, key(g)]);
   options(
     $("scope"),
     [["all", "All sessions (" + groups.length + ")"], ...items],
     selected,
   );
+  $("scopeTrigger").disabled = !groups.length;
+  updateScope(groups, selected);
   const chosen = groups.filter((g) => selected === "all" || g.ID === selected);
   agents = chosen.flatMap((g) => g.Agents.map((a) => ({ ...a, group: g })));
   const c = sum(agents),
@@ -81,7 +125,17 @@ function render() {
       ? data.Errors +
         " read or parsing errors in the latest scan. Totals may be incomplete."
       : "";
-  $("rename").disabled = selected === "all";
+  const current = chosen[0];
+  const activity = document.createElement("span");
+  activity.className = active ? "agent-active" : "agent-count";
+  activity.textContent = active + " active agent" + (active === 1 ? "" : "s");
+  $("sessionMeta").replaceChildren(activity, ...[
+    current && "Updated " + sessionAge(current.Updated),
+    selected === "all" && groups.length + " sessions",
+  ].filter(Boolean).map((part) => " · " + part));
+  $("sessionMeta").classList.toggle("live", active > 0);
+  document.title = (selected === "all" ? "All sessions" : sessionLabel(current)) + " · Codex Meter";
+  $("rename").hidden = $("rename").disabled = selected === "all";
   $("export").disabled = !agents.length;
   $("compare").disabled = groups.length < 2;
   if (groups.length < 2) $("comparison").hidden = true;
@@ -94,6 +148,7 @@ function render() {
       ? $("other").value
       : choices[0][0];
     options($("other"), choices, id);
+    updateComparison(groups.filter((g) => g.ID !== selected), id);
     const other = groups.find((g) => g.ID === id),
       b = sum(other.Agents);
     const vals = (x, g) => [
@@ -104,6 +159,8 @@ function render() {
       g.Peak,
     ];
     const diff = vals(c, chosen[0]).map((v, i) => v - vals(b, other)[i]);
+    const compareValue = (row) => (n, i) =>
+      reading(["compare", id, row, i], (row === "delta" && n > 0 ? "+" : "") + fmt(n));
     $("diff").innerHTML = table(
       [
         "Session",
@@ -116,10 +173,10 @@ function render() {
       [
         [
           "Selected · " + esc(sessionLabel(chosen[0])),
-          ...vals(c, chosen[0]).map(fmt),
+          ...vals(c, chosen[0]).map(compareValue("selected")),
         ],
-        ["Baseline · " + esc(sessionLabel(other)), ...vals(b, other).map(fmt)],
-        ["Difference", ...diff.map((n) => (n > 0 ? "+" : "") + fmt(n))],
+        ["Baseline · " + esc(sessionLabel(other)), ...vals(b, other).map(compareValue("baseline"))],
+        ["Difference", ...diff.map(compareValue("delta"))],
       ],
     );
   }
@@ -130,41 +187,12 @@ function render() {
       add((recent[k] ??= zero()), v);
   const end = Math.floor(now / 10) + 1;
   const last = sum(agents.map((a) => a.Minute));
-  const metrics = [
-    [
-      "Uncached input",
-      fmt(c.Input - c.Cached),
-      fmt(total(c)) + " total processed",
-    ],
-    [
-      "Cached input",
-      fmt(c.Cached),
-      c.Input
-        ? ((100 * c.Cached) / c.Input).toFixed(1) + "% of input cached"
-        : "No input recorded",
-    ],
-    ["Output tokens", fmt(c.Output), fmt(last.Output) + " output / min"],
-    ["Tokens / min", fmt(total(last)), "Last 60 seconds"],
-    [
-      "Active agents",
-      active,
-      (chosen.length === 1 ? "Peak " + chosen[0].Peak + " · " : "") +
-        agents.length +
-        " tracked",
-    ],
+  const parts = [
+    ["New input", c.Input - c.Cached, "blue"],
+    ["Cached input", c.Cached, "cache"],
+    ["Output", c.Output, "output"],
   ];
-  $("metrics").innerHTML = metrics
-    .map(
-      ([k, v, s]) =>
-        '<div class="metric">' +
-        k +
-        "<strong>" +
-        v +
-        "</strong>" +
-        s +
-        "</div>",
-    )
-    .join("");
+  const cacheRate = c.Input ? ((100 * c.Cached) / c.Input).toFixed(1) + "% of input reused" : "";
   step = minutes === 5 ? 1 : minutes === 15 ? 2 : 6;
   start = end - minutes * 6;
   bins = Array.from({ length: (minutes * 6) / step }, zero);
@@ -191,7 +219,7 @@ function render() {
           '<div class="window"><div class="row">' +
           label +
           " window <b>" +
-          (expired ? "Expired" : w.Used + "% used") +
+          (expired ? "Expired" : reading(["limit", i, m], w.Used + "%") + " used") +
           '</b></div><div class="track"><div style="width:' +
           (expired ? 0 : Math.min(w.Used, 100)) +
           '%"></div></div><small>' +
@@ -211,38 +239,100 @@ function render() {
   for (const a of agents)
     for (const [m, v] of Object.entries(a.Models))
       models.set(m, add(models.get(m) || zero(), v));
-  const cells = (a) =>
-    [a.Input - a.Cached, a.Cached, a.Output, total(a)].map(fmt);
+  const cells = (a, key) =>
+    [a.Input - a.Cached, a.Cached, a.Output, total(a)].map((n, i) =>
+      reading([key, i], fmt(n)),
+    );
   const columns = ["Uncached input", "Cached input", "Output tokens", "Total"];
-  $("count").textContent = agents.length;
+  const selectedCost = weight(Object.fromEntries(models));
+  const window5h = [l.Primary, l.Secondary].find(
+    (w) => w?.Minutes === 300 && w.Reset > now,
+  );
+  const windowCosts = new Map();
+  let windowTotal = 0, incomplete = !!data.Errors;
+  for (const g of groups) {
+    for (const a of g.Agents) {
+      if (!a.FiveHourModels) continue;
+      const { cost, missing } = weight(a.FiveHourModels);
+      windowCosts.set(a.ID, cost);
+      windowTotal += cost;
+      incomplete ||= missing;
+    }
+  }
+  const canEstimate = window5h && windowTotal > 0 && !incomplete;
+  function estimate(key, cost, denominator, scale) {
+    if (!denominator || cost == null) return "—";
+    const pct = scale * cost / denominator;
+    if (pct > 0 && pct < 0.01) return "&lt;0.01%";
+    return reading(key, pct.toFixed(2) + "%");
+  }
+  const sessionCost = agents.reduce((sum, a) => sum + (windowCosts.get(a.ID) || 0), 0);
+  const percent = canEstimate ? window5h.Used * sessionCost / windowTotal : null;
+  const quota = percent == null ? "—" : percent > 0 && percent < 0.01
+    ? "&lt;0.01%" : percent.toFixed(2) + "%";
+  $("metrics").innerHTML = `
+    <div class="quota-summary">
+      <h2>Estimated 5h allowance used</h2>
+      <strong>${quota}</strong>
+      <span>${selected === "all" ? "All sessions" : "This session"} · ${window5h ? "Resets " + clock(window5h.Reset * 1000) : "Waiting for a new window"}</span>
+    </div>
+    <div class="token-summary">
+      <div class="row"><h2>Total tokens</h2><span>${cacheRate}</span></div>
+      <strong>${fmt(total(c))}</strong>
+      <div class="token-bar" aria-hidden="true">${parts.map(([, n, color]) =>
+        `<span style="flex:${n};background:var(--${color})"></span>`).join("")}</div>
+      <div class="token-parts">${parts.map(([label, n, color]) =>
+        `<span><i style="background:var(--${color})"></i>${label} <b>${fmt(n)}</b></span>`).join("")}</div>
+    </div>
+    <div class="activity-summary">
+      <span><b>${fmt(total(last))}</b> tokens in the last 60s · ${fmt(last.Output)} output</span>
+      <span><b>${active} of ${agents.length}</b> agents active${chosen.length === 1 ? " · Peak " + chosen[0].Peak : ""}</span>
+    </div>`;
+  $("usageNote").textContent =
+    "Est. usage is each agent’s share of selected work, weighted by model and token price. " +
+    (selectedCost.missing ? "Unpriced models are excluded. " : "") +
+    (canEstimate
+      ? "Est. 5h allocates the reported " + window5h.Used + "% used across local sessions through " +
+        stamp(l.At) + ". Activity elsewhere can inflate estimates."
+      : "Est. 5h needs a current allowance reading and complete local pricing data.");
+  $("count").innerHTML = reading("count", agents.length);
   $("agents").innerHTML = table(
-    ["Agent", "Latest model", ...columns, "Status"],
+    ["Agent", "Latest model", ...columns, "Est. usage", "Est. 5h", "Status"],
     agents.map((a) => [
       esc(a.Name) +
         (selected === "all"
           ? "<small>" +
             esc(sessionLabel(a.group)) +
-            " · " +
-            esc(a.group.ID.slice(-6)) +
             "</small>"
           : ""),
       model(a.Model),
-      ...cells(a),
+      ...cells(a, ["agent", a.ID]),
+      estimate(["usage", a.ID], weight(a.Models).cost || null, selectedCost.cost, 100),
+      canEstimate
+        ? estimate(["5h", window5h.Reset, a.ID], windowCosts.get(a.ID) || 0, windowTotal, window5h.Used)
+        : "—",
       '<span class="status ' + esc(a.Status) + '">' + esc(a.Status) + "</span>",
     ]),
   );
   $("models").innerHTML = models.size
     ? table(
-        ["Model", ...columns, "Share"],
+        ["Model", ...columns, "Token share"],
         [...models]
           .sort((a, b) => total(b[1]) - total(a[1]))
           .map(([m, v]) => [
             model(m),
-            ...cells(v),
-            ((100 * total(v)) / total(c)).toFixed(1) + "%",
+            ...cells(v, ["model", m]),
+            total(c) ? reading(["share", m], (100 * total(v) / total(c)).toFixed(1) + "%") : "—",
           ]),
       )
     : '<p class="muted">No tokens reported yet.</p>';
+  previousValues = values;
+  for (const badge of document.querySelectorAll(".gain")) {
+    const remaining = Math.max(0, Number(badge.dataset.until) - performance.now());
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+      badge.animate([{ opacity: 1 }, { opacity: 1, offset: 0.65 }, { opacity: 0 }], remaining);
+    setTimeout(() => badge.remove(), remaining);
+  }
 }
 function chart() {
   const W = $("chart").clientWidth,

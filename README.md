@@ -13,9 +13,11 @@ Open [Codex Meter](http://127.0.0.1:7331). Stop with Ctrl-C. The default directo
 
 The server listens only on IPv4 loopback. It has no authentication. Local applications can read the snapshot, which includes thread IDs, project folder names, agent names, models, timestamps, counters and account window usage. It does not serve prompts, responses, tool contents or full workspace paths. No database, external services or browser dependencies are required.
 
-## Session labels
+## Finding sessions
 
-The dashboard shortens existing Codex titles to one to three words using the local `session_index.jsonl` next to the `sessions` directory. It falls back to worker or project names. Short labels appear in the local snapshot. Select a session and use **Edit label** to save an override in this browser. Clear the field to restore the automatic label.
+Click the session title or press **⌘K** (Ctrl+K) to search by label, project or session ID. Use the arrow keys and Enter to select a result, or Escape to close. Active sessions appear first. Pin frequently used sessions for quick access in this browser. The comparison picker excludes the current session.
+
+The dashboard shortens existing Codex titles to one to three words using the local `session_index.jsonl` next to the `sessions` directory. It falls back to worker or project names. Short labels appear in the local snapshot. Use the pencil beside the session title to save an override in this browser. Clear the field to restore the automatic label.
 
 ## Compare runs
 

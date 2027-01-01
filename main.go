@@ -24,8 +24,9 @@ type agent struct {
 	ID, Name, Model, Status string
 	Updated                 time.Time
 	Counts
-	Minute Counts
-	Models map[string]Counts
+	Minute         Counts
+	Models         map[string]Counts
+	FiveHourModels map[string]Counts `json:",omitempty"`
 }
 type group struct {
 	Label          string
@@ -54,13 +55,21 @@ func summarize(list []Session, now time.Time, errs int) snapshot {
 	for _, s := range list {
 		byID[s.ID] = s
 		parents[s.Parent] = true
+		if s.Limits.At.After(out.Limits.At) {
+			out.Limits = s.Limits
+		}
+	}
+	// Align all agents with the same account reading, including other tasks.
+	var windowStart time.Time
+	for _, w := range []*Window{out.Limits.Primary, out.Limits.Secondary} {
+		if w != nil && w.Minutes == 300 && w.Reset > now.Unix() {
+			windowStart = time.Unix(w.Reset, 0).Add(-5 * time.Hour)
+			break
+		}
 	}
 	groups := map[string]*group{}
 	events := map[string]map[int64]int{}
 	for _, s := range list {
-		if s.Limits.At.After(out.Limits.At) {
-			out.Limits = s.Limits
-		}
 		root := s
 		for i := 0; i < len(list) && root.Parent != ""; i++ {
 			next, ok := byID[root.Parent]
@@ -107,6 +116,12 @@ func summarize(list []Session, now time.Time, errs int) snapshot {
 		for _, v := range s.Samples {
 			a.Counts = a.Counts.plus(v.Counts)
 			a.Models[v.Model] = a.Models[v.Model].plus(v.Counts)
+			if !windowStart.IsZero() && !v.At.Before(windowStart) && !v.At.After(out.Limits.At) {
+				if a.FiveHourModels == nil {
+					a.FiveHourModels = make(map[string]Counts)
+				}
+				a.FiveHourModels[v.Model] = a.FiveHourModels[v.Model].plus(v.Counts)
+			}
 			if v.At.After(now.Add(-time.Hour)) && !v.At.After(now) {
 				if v.At.After(now.Add(-time.Minute)) {
 					a.Minute = a.Minute.plus(v.Counts)

@@ -7,6 +7,7 @@
     <link rel="icon" href="icon.svg" />
     <link rel="stylesheet" href="style.css" />
     <script defer src="labels.js"></script>
+    <script defer src="switcher.js"></script>
     <script defer src="app.js"></script>
   </head>
   <body>
@@ -21,18 +22,30 @@
     </header>
     <main class="wrap">
       <div class="top">
-        <h1>Session usage</h1>
-        <select id="scope" aria-label="Session">
-          <option>Loading…</option>
-        </select>
-        <button id="rename" disabled>Edit label</button>
+        <div class="session-summary">
+          <div class="session-heading">
+            <h1 class="switch-wrap" aria-labelledby="scopeTrigger">
+              <button id="scopeTrigger" title="Switch session (⌘K)" aria-keyshortcuts="Meta+k Control+k" disabled>Loading…</button>
+              <select id="scope" aria-label="Session" hidden></select>
+            </h1>
+            <button id="rename" aria-label="Edit label" title="Edit label" disabled>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 16 17 3a2 2 0 0 1 3 3L7 19l-4 1zM14 6l3 3"/>
+              </svg>
+            </button>
+          </div>
+          <small id="sessionMeta"></small>
+        </div>
         <button id="compare" disabled>Compare sessions</button>
       </div>
       <div id="notice"></div>
       <section id="comparison" hidden>
         <div class="row">
           <h2>Compare with</h2>
-          <select id="other" aria-label="Comparison session"></select>
+          <div class="switch-wrap">
+            <button id="compareTrigger" title="Choose comparison session"></button>
+            <select id="other" aria-label="Comparison session" hidden></select>
+          </div>
         </div>
         <div class="scroll" id="diff"></div>
       </section>
@@ -64,6 +77,7 @@
           <button id="export">Export CSV</button>
         </div>
         <div class="scroll" id="agents"></div>
+        <small id="usageNote"></small>
       </section>
       <section>
         <h2>Usage by model</h2>
